@@ -1,0 +1,48 @@
+# Example terraform.tfvars for GCP DR
+# Copy this file to terraform.tfvars and customize
+
+# Project configuration
+gcp_project_id = "your-gcp-project-id"
+gcp_region     = "us-west1"
+environment    = "production"
+cost_center    = "engineering"
+
+# Network configuration
+vpc_cidr     = "10.1.0.0/16"
+pod_cidr     = "10.2.0.0/16"
+service_cidr = "10.3.0.0/16"
+master_ipv4_cidr_block = "172.16.0.0/28"
+
+# Kubernetes version
+kubernetes_version = "1.28"
+
+# Vault node configuration
+vault_node_count     = 5
+vault_node_min_count = 3
+vault_node_max_count = 7
+vault_machine_type   = "n2-standard-4"
+
+# PSI compute configuration
+psi_node_count     = 10
+psi_node_min_count = 5
+psi_node_max_count = 20
+psi_machine_type   = "c2-standard-8"
+
+# Security settings
+enable_private_endpoint = true
+master_authorized_networks = [
+  {
+    cidr_block   = "10.0.0.0/8"
+    display_name = "internal-network"
+  }
+]
+
+# Compliance settings
+audit_log_retention_days = 365
+backup_retention_days    = 90
+
+# DR configuration
+enable_cross_region_replication = true
+primary_region                  = "us-east-1"
+rpo_minutes                     = 15
+rto_minutes                     = 30
