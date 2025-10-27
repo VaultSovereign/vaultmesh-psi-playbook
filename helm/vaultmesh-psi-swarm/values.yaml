@@ -1,0 +1,350 @@
+# VaultMesh PSI Swarm - Default Values
+# Production-grade configuration with SOC2/PCI-DSS compliance
+
+# Global configuration
+global:
+  # Environment (dev, staging, production)
+  environment: production
+  
+  # Domain configuration
+  domain: vaultmesh.io
+  
+  # Image pull secrets for private registries
+  imagePullSecrets: []
+  
+  # SOC2/PCI-DSS compliance labels
+  labels:
+    compliance: "soc2-pci-dss"
+    data-classification: "confidential"
+  
+  # Pod security standards
+  podSecurityStandards:
+    enforce: "restricted"
+    audit: "restricted"
+    warn: "restricted"
+
+# Vault configuration (using HashiCorp Vault Helm chart)
+vault:
+  enabled: true
+  
+  global:
+    enabled: true
+    tlsDisable: false
+  
+  server:
+    # Enterprise image
+    image:
+      repository: "hashicorp/vault-enterprise"
+      tag: "1.15.2-ent"
+      pullPolicy: IfNotPresent
+    
+    # High availability with Raft storage
+    ha:
+      enabled: true
+      replicas: 3
+      raft:
+        enabled: true
+        setNodeId: true
+        config: |
+          ui = true
+          
+          listener "tcp" {
+            address = "[::]:8200"
+            cluster_address = "[::]:8201"
+            tls_cert_file = "/vault/tls/tls.crt"
+            tls_key_file  = "/vault/tls/tls.key"
+            tls_min_version = "tls12"
+          }
+          
+          storage "raft" {
+            path = "/vault/data"
+            retry_join {
+              leader_api_addr = "https://vaultmesh-psi-swarm-vault-0.vaultmesh-psi-swarm-vault-internal:8200"
+            }
+            retry_join {
+              leader_api_addr = "https://vaultmesh-psi-swarm-vault-1.vaultmesh-psi-swarm-vault-internal:8200"
+            }
+            retry_join {
+              leader_api_addr = "https://vaultmesh-psi-swarm-vault-2.vaultmesh-psi-swarm-vault-internal:8200"
+            }
+          }
+          
+          seal "awskms" {
+            region     = "us-east-1"
+            kms_key_id = "VAULT_KMS_KEY_ID_PLACEHOLDER"
+          }
+          
+          telemetry {
+            prometheus_retention_time = "30s"
+            disable_hostname = true
+          }
+    
+    # Resource requests/limits (PCI-DSS capacity planning)
+    resources:
+      requests:
+        memory: "2Gi"
+        cpu: "1000m"
+      limits:
+        memory: "4Gi"
+        cpu: "2000m"
+    
+    # Persistent storage
+    dataStorage:
+      enabled: true
+      size: 50Gi
+      storageClass: "gp3-encrypted"
+      accessMode: ReadWriteOnce
+    
+    # Audit storage (SOC2 requirement)
+    auditStorage:
+      enabled: true
+      size: 100Gi
+      storageClass: "gp3-encrypted"
+      accessMode: ReadWriteOnce
+    
+    # Service configuration
+    service:
+      enabled: true
+      type: ClusterIP
+      port: 8200
+      targetPort: 8200
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+        service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+    
+    # Ingress configuration
+    ingress:
+      enabled: true
+      annotations:
+        kubernetes.io/ingress.class: "nginx"
+        cert-manager.io/cluster-issuer: "letsencrypt-prod"
+        nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+        nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      hosts:
+        - host: vault.vaultmesh.io
+      tls:
+        - secretName: vault-tls
+          hosts:
+            - vault.vaultmesh.io
+    
+    # Affinity and tolerations
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: vault
+            topologyKey: kubernetes.io/hostname
+    
+    tolerations:
+      - key: "vault"
+        operator: "Equal"
+        value: "true"
+        effect: "NoSchedule"
+
+# PSI Swarm compute nodes
+psiSwarm:
+  enabled: true
+  
+  # Number of PSI compute replicas
+  replicaCount: 5
+  
+  image:
+    repository: "vaultmesh/psi-compute"
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  # Service account with workload identity
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: "arn:aws:iam::ACCOUNT_ID:role/vaultmesh-psi-compute"
+  
+  # Pod security context (PCI-DSS requirement)
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+  
+  # Resource configuration
+  resources:
+    requests:
+      memory: "4Gi"
+      cpu: "2000m"
+    limits:
+      memory: "8Gi"
+      cpu: "4000m"
+  
+  # Horizontal Pod Autoscaling
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  
+  # Volume mounts for PSI computation
+  volumes:
+    - name: psi-data
+      emptyDir:
+        sizeLimit: 10Gi
+    - name: tmp
+      emptyDir:
+        sizeLimit: 1Gi
+  
+  volumeMounts:
+    - name: psi-data
+      mountPath: /data
+    - name: tmp
+      mountPath: /tmp
+  
+  # Node selector and affinity
+  nodeSelector:
+    role: psi-compute
+  
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: psi-swarm
+            topologyKey: kubernetes.io/hostname
+  
+  # Environment variables
+  env:
+    - name: VAULT_ADDR
+      value: "https://vaultmesh-psi-swarm-vault:8200"
+    - name: VAULT_SKIP_VERIFY
+      value: "false"
+    - name: PSI_LOG_LEVEL
+      value: "info"
+    - name: PSI_METRICS_ENABLED
+      value: "true"
+
+# Network policies (PCI-DSS requirement)
+networkPolicy:
+  enabled: true
+  
+  # Vault network policies
+  vault:
+    ingress:
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              name: vaultmesh-psi
+        ports:
+        - protocol: TCP
+          port: 8200
+        - protocol: TCP
+          port: 8201
+    egress:
+      - to:
+        - namespaceSelector: {}
+        ports:
+        - protocol: TCP
+          port: 443
+      - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vault
+        ports:
+        - protocol: TCP
+          port: 8200
+        - protocol: TCP
+          port: 8201
+  
+  # PSI compute network policies
+  psiSwarm:
+    ingress:
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              name: vaultmesh-psi
+        ports:
+        - protocol: TCP
+          port: 8080
+    egress:
+      - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vault
+        ports:
+        - protocol: TCP
+          port: 8200
+
+# Pod Disruption Budgets (HA requirement)
+podDisruptionBudget:
+  vault:
+    enabled: true
+    minAvailable: 2
+  
+  psiSwarm:
+    enabled: true
+    minAvailable: 2
+
+# Monitoring and observability
+monitoring:
+  enabled: true
+  
+  # Prometheus ServiceMonitor
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+  
+  # Grafana dashboards
+  grafanaDashboards:
+    enabled: true
+
+# Backup configuration (SOC2 requirement)
+backup:
+  enabled: true
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  retention: 90  # 90 days
+  
+  # Backup destination
+  destination:
+    type: s3
+    bucket: "vaultmesh-psi-backups"
+    region: "us-east-1"
+
+# Audit logging (SOC2/PCI-DSS requirement)
+audit:
+  enabled: true
+  
+  # File audit device
+  file:
+    enabled: true
+    path: "/vault/audit/audit.log"
+    format: "json"
+  
+  # Syslog audit device
+  syslog:
+    enabled: false
+    address: "syslog.vaultmesh.io:514"
+    format: "json"
+
+# Compliance scanning
+compliance:
+  # OPA Gatekeeper policies
+  opa:
+    enabled: true
+  
+  # Falco runtime security
+  falco:
+    enabled: true
+  
+  # Trivy vulnerability scanning
+  trivy:
+    enabled: true

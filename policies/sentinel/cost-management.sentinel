@@ -1,0 +1,75 @@
+# Sentinel Policy: Cost Management
+# Enforces cost limits and resource quotas for SOC2/PCI-DSS compliance
+
+import "tfplan/v2" as tfplan
+import "decimal"
+
+# Maximum monthly cost threshold (USD)
+max_monthly_cost = 10000
+
+# Calculate total monthly cost from all resources
+calc_monthly_cost = func() {
+    cost = decimal.new(0)
+    
+    # AWS EC2 instances
+    for tfplan.resource_changes as rc {
+        if rc.mode is "managed" and rc.type is "aws_instance" {
+            if rc.change.actions contains "create" or rc.change.actions contains "update" {
+                instance_type = rc.change.after.instance_type
+                
+                # Simplified cost estimation (real implementation would use AWS Pricing API)
+                instance_costs = {
+                    "t3.micro":   5,
+                    "t3.small":   10,
+                    "t3.medium":  20,
+                    "m5.large":   50,
+                    "m5.xlarge":  100,
+                    "m5.2xlarge": 200,
+                    "c5.large":   45,
+                    "c5.xlarge":  90,
+                    "c5.2xlarge": 180,
+                }
+                
+                if instance_type in instance_costs {
+                    cost = decimal.new(cost).add(decimal.new(instance_costs[instance_type]))
+                }
+            }
+        }
+        
+        # EKS clusters
+        if rc.mode is "managed" and rc.type is "aws_eks_cluster" {
+            if rc.change.actions contains "create" {
+                cost = decimal.new(cost).add(decimal.new(73)) # $0.10/hour * 730 hours
+            }
+        }
+        
+        # RDS instances
+        if rc.mode is "managed" and rc.type is "aws_db_instance" {
+            if rc.change.actions contains "create" or rc.change.actions contains "update" {
+                instance_class = rc.change.after.instance_class
+                
+                db_costs = {
+                    "db.t3.micro":   15,
+                    "db.t3.small":   30,
+                    "db.m5.large":   120,
+                    "db.m5.xlarge":  240,
+                }
+                
+                if instance_class in db_costs {
+                    cost = decimal.new(cost).add(decimal.new(db_costs[instance_class]))
+                }
+            }
+        }
+    }
+    
+    return decimal.new(cost)
+}
+
+# Main rule
+main = rule {
+    calc_monthly_cost().lte(decimal.new(max_monthly_cost))
+}
+
+# Advisory messages
+print("Estimated monthly cost: $", calc_monthly_cost())
+print("Maximum allowed monthly cost: $", max_monthly_cost)

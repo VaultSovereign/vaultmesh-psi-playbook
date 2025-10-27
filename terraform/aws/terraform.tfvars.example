@@ -1,0 +1,47 @@
+# Example terraform.tfvars for AWS Production
+# Copy this file to terraform.tfvars and customize
+
+# Environment configuration
+environment = "production"
+aws_region  = "us-east-1"
+cost_center = "engineering"
+
+# Network configuration
+vpc_cidr = "10.0.0.0/16"
+availability_zones = [
+  "us-east-1a",
+  "us-east-1b",
+  "us-east-1c"
+]
+
+# Kubernetes version
+kubernetes_version = "1.28"
+
+# Vault node configuration (SOC2: HA required)
+vault_node_count     = 5
+vault_node_min_count = 3
+vault_node_max_count = 7
+vault_instance_types = ["m5.xlarge", "m5a.xlarge"]
+
+# Vault storage
+vault_replicas     = 5
+vault_storage_size = "100Gi"
+
+# PSI compute configuration
+psi_node_count     = 10
+psi_node_min_count = 5
+psi_node_max_count = 20
+psi_instance_types = ["c5.2xlarge", "c5a.2xlarge"]
+
+# Compliance settings (PCI-DSS: 365 days minimum)
+audit_log_retention_days = 365
+backup_retention_days    = 90
+
+# Security settings
+enable_private_endpoint = true
+enable_public_endpoint  = false
+allowed_cidr_blocks     = []  # Add your allowed IPs if enabling public endpoint
+
+# Cost controls
+enforce_cost_limits = true
+max_monthly_cost    = 15000

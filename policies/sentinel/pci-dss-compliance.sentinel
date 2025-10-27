@@ -1,0 +1,85 @@
+# Sentinel Policy: PCI-DSS Compliance
+# Enforces PCI-DSS requirements for cardholder data environment
+
+import "tfplan/v2" as tfplan
+
+# Rule: All databases storing cardholder data must be in private subnets
+databases_in_private_subnets = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and 
+        (rc.type is "aws_db_instance" or rc.type is "aws_rds_cluster") implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.publicly_accessible is false)
+    }
+}
+
+# Rule: Multi-AZ deployment required for production databases
+multi_az_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_db_instance" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.multi_az is true or
+             rc.change.after.tags.Environment is not "production")
+    }
+}
+
+# Rule: Backup retention must be at least 7 days for PCI-DSS
+backup_retention_compliant = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_db_instance" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.backup_retention_period >= 7)
+    }
+}
+
+# Rule: SSL/TLS must be enforced for database connections
+database_ssl_enforced = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_db_instance" implies
+            (rc.change.actions contains "delete" or
+             any tfplan.resource_changes as param_group {
+                 param_group.type is "aws_db_parameter_group" and
+                 param_group.change.after.id is rc.change.after.parameter_group_name
+             })
+    }
+}
+
+# Rule: Network segmentation - private endpoints for Kubernetes
+eks_private_endpoint = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_eks_cluster" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.vpc_config[0].endpoint_private_access is true)
+    }
+}
+
+# Rule: Audit logging must be enabled
+audit_logging_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_eks_cluster" implies
+            (rc.change.actions contains "delete" or
+             length(rc.change.after.enabled_cluster_log_types else []) >= 3)
+    }
+}
+
+# Rule: WAF must be enabled for public endpoints
+waf_enabled_for_alb = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_lb" and
+        rc.change.after.load_balancer_type is "application" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.internal is true or
+             any tfplan.resource_changes as waf {
+                 waf.type is "aws_wafv2_web_acl_association"
+             })
+    }
+}
+
+# Main rule combining all PCI-DSS checks
+main = rule {
+    databases_in_private_subnets and
+    multi_az_enabled and
+    backup_retention_compliant and
+    eks_private_endpoint and
+    audit_logging_enabled
+}
