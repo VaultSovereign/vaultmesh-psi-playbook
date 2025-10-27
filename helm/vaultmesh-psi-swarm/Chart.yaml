@@ -1,0 +1,25 @@
+apiVersion: v2
+name: vaultmesh-psi-swarm
+description: Production-grade Helm chart for VaultMesh PSI Swarm with SOC2/PCI-DSS compliance
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - vault
+  - psi
+  - secure-compute
+  - soc2
+  - pci-dss
+maintainers:
+  - name: VaultMesh Team
+    email: team@vaultmesh.io
+sources:
+  - https://github.com/VaultSovereign/vaultmesh-psi-playbook
+dependencies:
+  - name: vault
+    version: "0.27.0"
+    repository: "https://helm.releases.hashicorp.com"
+    condition: vault.enabled
+annotations:
+  category: Security
+  licenses: Enterprise

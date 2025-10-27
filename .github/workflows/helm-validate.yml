@@ -1,0 +1,219 @@
+name: Helm Chart Validation
+
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'helm/**'
+      - '.github/workflows/helm-validate.yml'
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'helm/**'
+
+env:
+  HELM_VERSION: '3.13.0'
+  KUBERNETES_VERSION: '1.28.0'
+
+jobs:
+  helm-lint:
+    name: Helm Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Helm Lint
+        run: |
+          helm lint helm/vaultmesh-psi-swarm/
+          helm lint helm/vaultmesh-psi-swarm/ -f helm/vaultmesh-psi-swarm/values-dev.yaml
+          helm lint helm/vaultmesh-psi-swarm/ -f helm/vaultmesh-psi-swarm/values-staging.yaml
+          helm lint helm/vaultmesh-psi-swarm/ -f helm/vaultmesh-psi-swarm/values-production.yaml
+
+  helm-template:
+    name: Helm Template Validation
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [dev, staging, production]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Helm Template
+        run: |
+          helm template vaultmesh-psi-swarm helm/vaultmesh-psi-swarm/ \
+            -f helm/vaultmesh-psi-swarm/values-${{ matrix.environment }}.yaml \
+            --debug > /tmp/manifest-${{ matrix.environment }}.yaml
+
+      - name: Upload manifests
+        uses: actions/upload-artifact@v3
+        with:
+          name: manifests-${{ matrix.environment }}
+          path: /tmp/manifest-${{ matrix.environment }}.yaml
+
+  kubeval:
+    name: Kubeval Validation
+    runs-on: ubuntu-latest
+    needs: helm-template
+    strategy:
+      matrix:
+        environment: [dev, staging, production]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kubeval
+        run: |
+          wget https://github.com/instrumenta/kubeval/releases/latest/download/kubeval-linux-amd64.tar.gz
+          tar xf kubeval-linux-amd64.tar.gz
+          sudo mv kubeval /usr/local/bin
+
+      - name: Generate and validate manifests
+        run: |
+          helm template vaultmesh-psi-swarm helm/vaultmesh-psi-swarm/ \
+            -f helm/vaultmesh-psi-swarm/values-${{ matrix.environment }}.yaml \
+            | kubeval --strict --kubernetes-version ${{ env.KUBERNETES_VERSION }}
+
+  kubescore:
+    name: Kube-score Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kube-score
+        run: |
+          wget https://github.com/zegl/kube-score/releases/download/v1.17.0/kube-score_1.17.0_linux_amd64
+          chmod +x kube-score_1.17.0_linux_amd64
+          sudo mv kube-score_1.17.0_linux_amd64 /usr/local/bin/kube-score
+
+      - name: Run kube-score
+        run: |
+          helm template vaultmesh-psi-swarm helm/vaultmesh-psi-swarm/ \
+            | kube-score score - \
+              --output-format ci \
+              --ignore-test container-image-pull-policy \
+              --ignore-test container-security-context-user-group-id
+
+  helm-docs:
+    name: Helm Docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+
+      - name: Run helm-docs
+        uses: docker://jnorwood/helm-docs:v1.11.0
+        with:
+          entrypoint: /usr/bin/helm-docs
+          args: --chart-search-root=helm
+
+      - name: Commit changes
+        if: github.event_name == 'pull_request'
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          git add helm/*/README.md
+          git diff --quiet && git diff --staged --quiet || git commit -m "docs: Update Helm chart documentation"
+          git push
+
+  opa-test:
+    name: OPA Policy Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup OPA
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          version: latest
+
+      - name: Test OPA Policies
+        run: |
+          opa test policies/opa/ -v
+
+      - name: Validate OPA Policies
+        run: |
+          for policy in policies/opa/*.rego; do
+            echo "Checking $policy"
+            opa check "$policy"
+          done
+
+  chart-testing:
+    name: Chart Testing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@v2.6.0
+
+      - name: Run chart-testing (list-changed)
+        id: list-changed
+        run: |
+          changed=$(ct list-changed --target-branch ${{ github.event.repository.default_branch }})
+          if [[ -n "$changed" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run chart-testing (lint)
+        if: steps.list-changed.outputs.changed == 'true'
+        run: ct lint --target-branch ${{ github.event.repository.default_branch }}
+
+  trivy-scan:
+    name: Trivy Helm Chart Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'config'
+          scan-ref: 'helm/vaultmesh-psi-swarm'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+
+      - name: Upload Trivy results
+        uses: github/codeql-action/upload-sarif@v2
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'

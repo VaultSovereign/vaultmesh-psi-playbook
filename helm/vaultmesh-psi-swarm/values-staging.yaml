@@ -1,0 +1,47 @@
+# Staging Environment Values
+# Mid-tier resources with full security enabled
+
+global:
+  environment: staging
+  domain: staging.vaultmesh.io
+
+vault:
+  server:
+    ha:
+      replicas: 3
+    
+    resources:
+      requests:
+        memory: "1Gi"
+        cpu: "500m"
+      limits:
+        memory: "2Gi"
+        cpu: "1000m"
+    
+    dataStorage:
+      size: 25Gi
+    
+    auditStorage:
+      size: 50Gi
+
+psiSwarm:
+  replicaCount: 3
+  
+  resources:
+    requests:
+      memory: "2Gi"
+      cpu: "1000m"
+    limits:
+      memory: "4Gi"
+      cpu: "2000m"
+  
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 6
+
+backup:
+  enabled: true
+  retention: 30
+
+monitoring:
+  enabled: true

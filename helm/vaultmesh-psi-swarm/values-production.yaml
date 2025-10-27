@@ -1,0 +1,55 @@
+# Production Environment Values
+# Full resources and maximum security
+
+global:
+  environment: production
+  domain: vaultmesh.io
+
+vault:
+  server:
+    ha:
+      replicas: 5
+    
+    resources:
+      requests:
+        memory: "4Gi"
+        cpu: "2000m"
+      limits:
+        memory: "8Gi"
+        cpu: "4000m"
+    
+    dataStorage:
+      size: 100Gi
+    
+    auditStorage:
+      size: 200Gi
+
+psiSwarm:
+  replicaCount: 10
+  
+  resources:
+    requests:
+      memory: "8Gi"
+      cpu: "4000m"
+    limits:
+      memory: "16Gi"
+      cpu: "8000m"
+  
+  autoscaling:
+    minReplicas: 5
+    maxReplicas: 20
+
+backup:
+  enabled: true
+  retention: 90
+
+monitoring:
+  enabled: true
+
+compliance:
+  opa:
+    enabled: true
+  falco:
+    enabled: true
+  trivy:
+    enabled: true

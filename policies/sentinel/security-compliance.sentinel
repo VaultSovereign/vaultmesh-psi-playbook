@@ -1,0 +1,133 @@
+# Sentinel Policy: Security Compliance
+# Enforces security best practices for SOC2/PCI-DSS compliance
+
+import "tfplan/v2" as tfplan
+
+# Helper function to check if encryption is enabled
+is_encrypted = func(resource) {
+    if "encrypted" in keys(resource) {
+        return resource.encrypted is true
+    }
+    if "encryption" in keys(resource) {
+        return length(resource.encryption) > 0
+    }
+    if "encryption_configuration" in keys(resource) {
+        return length(resource.encryption_configuration) > 0
+    }
+    return false
+}
+
+# Helper function to check if KMS is used
+uses_kms = func(resource) {
+    if "kms_key_id" in keys(resource) {
+        return resource.kms_key_id is not null and length(resource.kms_key_id) > 0
+    }
+    if "kms_key_arn" in keys(resource) {
+        return resource.kms_key_arn is not null and length(resource.kms_key_arn) > 0
+    }
+    return false
+}
+
+# Rule: All S3 buckets must have encryption enabled
+s3_encryption_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_s3_bucket" implies
+            (rc.change.actions contains "delete" or
+             is_encrypted(rc.change.after) or
+             uses_kms(rc.change.after))
+    }
+}
+
+# Rule: All EBS volumes must be encrypted
+ebs_encryption_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_ebs_volume" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.encrypted is true)
+    }
+}
+
+# Rule: All RDS instances must have encryption enabled
+rds_encryption_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_db_instance" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.storage_encrypted is true)
+    }
+}
+
+# Rule: All EKS clusters must have envelope encryption enabled
+eks_envelope_encryption = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_eks_cluster" implies
+            (rc.change.actions contains "delete" or
+             length(rc.change.after.encryption_config else []) > 0)
+    }
+}
+
+# Rule: VPC Flow Logs must be enabled
+vpc_flow_logs_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_vpc" implies
+            any tfplan.resource_changes as flow_log {
+                flow_log.type is "aws_flow_log" and
+                flow_log.change.after.vpc_id is rc.change.after.id
+            }
+    }
+}
+
+# Rule: Security groups must not allow unrestricted ingress (0.0.0.0/0)
+no_unrestricted_ingress = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_security_group" implies
+            all rc.change.after.ingress else [] as ingress {
+                not ("0.0.0.0/0" in (ingress.cidr_blocks else []) and
+                     ingress.from_port is 0 and
+                     ingress.to_port is 65535)
+            }
+    }
+}
+
+# Rule: CloudWatch log groups must have retention policy
+log_retention_configured = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_cloudwatch_log_group" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.retention_in_days is not null and
+             rc.change.after.retention_in_days >= 365)
+    }
+}
+
+# Rule: KMS keys must have rotation enabled
+kms_rotation_enabled = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_kms_key" implies
+            (rc.change.actions contains "delete" or
+             rc.change.after.enable_key_rotation is true)
+    }
+}
+
+# Rule: IAM password policy must be strong
+iam_password_policy_strong = rule {
+    all tfplan.resource_changes as rc {
+        rc.mode is "managed" and rc.type is "aws_iam_account_password_policy" implies
+            (rc.change.actions contains "delete" or
+             (rc.change.after.minimum_password_length >= 14 and
+              rc.change.after.require_uppercase_characters is true and
+              rc.change.after.require_lowercase_characters is true and
+              rc.change.after.require_numbers is true and
+              rc.change.after.require_symbols is true and
+              rc.change.after.max_password_age <= 90))
+    }
+}
+
+# Main rule combining all security checks
+main = rule {
+    s3_encryption_enabled and
+    ebs_encryption_enabled and
+    rds_encryption_enabled and
+    eks_envelope_encryption and
+    no_unrestricted_ingress and
+    log_retention_configured and
+    kms_rotation_enabled
+}

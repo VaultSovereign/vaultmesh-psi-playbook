@@ -1,0 +1,46 @@
+# Development Environment Values
+# Reduced resources and relaxed security for development
+
+global:
+  environment: dev
+  domain: dev.vaultmesh.io
+
+vault:
+  server:
+    ha:
+      replicas: 1
+    
+    resources:
+      requests:
+        memory: "512Mi"
+        cpu: "250m"
+      limits:
+        memory: "1Gi"
+        cpu: "500m"
+    
+    dataStorage:
+      size: 10Gi
+    
+    auditStorage:
+      size: 10Gi
+
+psiSwarm:
+  replicaCount: 2
+  
+  resources:
+    requests:
+      memory: "1Gi"
+      cpu: "500m"
+    limits:
+      memory: "2Gi"
+      cpu: "1000m"
+  
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 3
+
+backup:
+  enabled: false
+
+monitoring:
+  enabled: false

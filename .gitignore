@@ -1,0 +1,80 @@
+# .gitignore for VaultMesh PSI Swarm
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+.terraform.lock.hcl
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Kubernetes
+kubeconfig
+*.kubeconfig
+
+# Helm
+*.tgz
+charts/
+requirements.lock
+
+# Secrets
+*.pem
+*.key
+*.crt
+*.p12
+secrets.yaml
+*-secret.yaml
+
+# Build artifacts
+dist/
+build/
+*.snap
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# OS
+Thumbs.db
+
+# Backup files
+*.bak
+*.backup
+
+# CI/CD artifacts
+.github/workflows/*.local
+
+# Cost estimation
+.infracost/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+venv/
+env/
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
